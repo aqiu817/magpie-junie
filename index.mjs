@@ -39,7 +39,9 @@ export async function JuniePlugin(input, options = {}) {
       const bridgeModel = {
         "junie-lite": {
           name: "GPT-6-Luna (Junie Lite)",
-          limit: { context: 262144, output: 16384 },
+          // 上下文/输出都是 2026-12-04 实测：844k prompt 接受、1.1M 拒（context_length_exceeded），
+          // 输出预算超过 ~16k 模型开始自拒（自报 16377），故 output 保持 16384。
+          limit: { context: 1000000, output: 16384 },
           tool_call: true,
           modalities: { input: ["text", "image"], output: ["text"] },
           reasoning: true,
@@ -157,10 +159,12 @@ export async function JuniePlugin(input, options = {}) {
           //   1x1 图 input_image 200 且正确识别颜色）。variants 驱动 magpie 的推理强度
           //   选择器，每个 variant 只是给请求带 reasoning_effort 字段，由桥映射成
           //   Responses 的 reasoning.effort。
+          // limit 也是 12-04 实测：844k prompt 接受、1.1M 拒（context_length_exceeded）；
+          // 输出预算 >~16k 模型开始自拒（自报 16377），output 取 16384。
           return {
             "junie-lite": {
               name: "GPT-6-Luna (Junie Lite)",
-              limit: { context: 262144, output: 16384 },
+              limit: { context: 1000000, output: 16384 },
               tool_call: true,
               modalities: { input: ["text", "image"], output: ["text"] },
               reasoning: true,
