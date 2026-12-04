@@ -34,11 +34,23 @@ export async function JuniePlugin(input, options = {}) {
   return {
     config: async (cfg = {}) => {
       cfg.provider ??= {}
-      // 桥接模式下只暴露 CLI 能跑的模型。
+      // 桥接模式下只暴露 CLI 能跑的模型（声明同 provider.models：多模态 + variants）。
       const opts = pluginOptions
-      const models = opts.bridgeUrl
-        ? { "junie-lite": { name: "Junie Lite (CLI)", limit: { context: 262144, output: 16384 }, tool_call: true } }
-        : configModels(opts)
+      const bridgeModel = {
+        "junie-lite": {
+          name: "GPT-6-Luna (Junie Lite)",
+          limit: { context: 262144, output: 16384 },
+          tool_call: true,
+          modalities: { input: ["text", "image"], output: ["text"] },
+          reasoning: true,
+          variants: {
+            low: { reasoningEffort: "low" },
+            medium: { reasoningEffort: "medium" },
+            high: { reasoningEffort: "high" },
+          },
+        },
+      }
+      const models = opts.bridgeUrl ? bridgeModel : configModels(opts)
       cfg.provider[PROVIDER] ??= {
         name: DISPLAY_NAME,
         npm: "@ai-sdk/openai-compatible", // chat completions
@@ -137,7 +149,25 @@ export async function JuniePlugin(input, options = {}) {
       id: PROVIDER,
       async models(providerModels, { auth } = {}) {
         if (pluginOptions.bridgeUrl) {
-          return { "junie-lite": { name: "Junie Lite (CLI)", limit: { context: 262144, output: 16384 }, tool_call: true } }
+          // junie-lite 的 wire 模型是 gpt-6-luna（2026-11-28 实测）：原生多模态（图像输入）
+          // + 原生 tool call + reasoning effort（12-04 探针：reasoning.effort 200，
+          //   1x1 图 input_image 200 且正确识别颜色）。variants 驱动 magpie 的推理强度
+          //   选择器，每个 variant 只是给请求带 reasoning_effort 字段，由桥映射成
+          //   Responses 的 reasoning.effort。
+          return {
+            "junie-lite": {
+              name: "GPT-6-Luna (Junie Lite)",
+              limit: { context: 262144, output: 16384 },
+              tool_call: true,
+              modalities: { input: ["text", "image"], output: ["text"] },
+              reasoning: true,
+              variants: {
+                low: { reasoningEffort: "low" },
+                medium: { reasoningEffort: "medium" },
+                high: { reasoningEffort: "high" },
+              },
+            },
+          }
         }
         // 模型目录来自 junie-api 抓包快照；真机探测到新 id 时在这里合并。
         // 失败时保留原列表（magpie 约定）。

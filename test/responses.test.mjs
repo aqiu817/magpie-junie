@@ -9,6 +9,7 @@ import {
   outputToMessage,
   responsesToChat,
   createStreamConverter,
+  contentToUserParts,
 } from "../lib/responses.mjs"
 
 test("toolsToResponses flattens chat tools into Responses tools", () => {
@@ -138,4 +139,48 @@ test("stream converter ignores unknown events and reports upstream errors", () =
   const err = c.feed({ type: "response.failed", response: { error: { message: "boom" } } })
   assert.match(err[0], /"error":\{"message":"boom"/)
   assert.equal(err[1], "data: [DONE]\n\n")
+})
+
+test("contentToUserParts maps text and image blocks for multimodal input", () => {
+  // 图像块（chat 的 image_url 形态）→ input_image；文本 → input_text；顺序保留
+  const parts = contentToUserParts([
+    { type: "text", text: "这是什么颜色？" },
+    { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } },
+    { type: "image_url", image_url: { url: "https://example.com/a.png" } },
+    { type: "unknown_block", junk: true },
+  ])
+  assert.deepEqual(parts, [
+    { type: "input_text", text: "这是什么颜色？" },
+    { type: "input_image", image_url: "data:image/png;base64,AAA" },
+    { type: "input_image", image_url: "https://example.com/a.png" },
+  ])
+  // 纯字符串 content 保持单文本块
+  assert.deepEqual(contentToUserParts("纯文本"), [{ type: "input_text", text: "纯文本" }])
+  // 全部块不认识时不产生空数组（上游要求至少一个 part）
+  assert.deepEqual(contentToUserParts([{ type: "unknown" }]), [{ type: "input_text", text: "" }])
+})
+
+test("messagesToInput keeps image parts in user messages", () => {
+  const { input } = messagesToInput([
+    { role: "user", content: [{ type: "text", text: "look" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } }] },
+  ])
+  assert.deepEqual(input[0].content, [
+    { type: "input_text", text: "look" },
+    { type: "input_image", image_url: "data:image/png;base64,AAA" },
+  ])
+})
+
+test("chatToResponses maps reasoning_effort string into reasoning object", () => {
+  // chat completions 的 reasoning_effort（OpenAI 风格字符串）→ Responses 的 reasoning.effort
+  const byString = chatToResponses({ messages: [{ role: "user", content: "hi" }], reasoning_effort: "high" })
+  assert.deepEqual(byString.reasoning, { effort: "high" })
+  // Responses 原生形态的显式 reasoning 对象优先，不被字符串覆盖
+  const byObject = chatToResponses({ messages: [{ role: "user", content: "hi" }], reasoning: { effort: "low", summary: "auto" } })
+  assert.deepEqual(byObject.reasoning, { effort: "low", summary: "auto" })
+  // 不带 effort 时不发 reasoning 字段（上游用默认档）
+  const none = chatToResponses({ messages: [{ role: "user", content: "hi" }] })
+  assert.equal(none.reasoning, undefined)
+  // 空/非字符串的 reasoning_effort 不映射
+  const empty = chatToResponses({ messages: [{ role: "user", content: "hi" }], reasoning_effort: "" })
+  assert.equal(empty.reasoning, undefined)
 })
