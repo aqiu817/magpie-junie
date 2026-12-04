@@ -44,9 +44,12 @@ export async function JuniePlugin(input, options = {}) {
           modalities: { input: ["text", "image"], output: ["text"] },
           reasoning: true,
           variants: {
+            none: { reasoningEffort: "none" },
             low: { reasoningEffort: "low" },
             medium: { reasoningEffort: "medium" },
             high: { reasoningEffort: "high" },
+            xhigh: { reasoningEffort: "xhigh" },
+            max: { reasoningEffort: "max" },
           },
         },
       }
@@ -162,9 +165,12 @@ export async function JuniePlugin(input, options = {}) {
               modalities: { input: ["text", "image"], output: ["text"] },
               reasoning: true,
               variants: {
+                none: { reasoningEffort: "none" },
                 low: { reasoningEffort: "low" },
                 medium: { reasoningEffort: "medium" },
                 high: { reasoningEffort: "high" },
+                xhigh: { reasoningEffort: "xhigh" },
+                max: { reasoningEffort: "max" },
               },
             },
           }
