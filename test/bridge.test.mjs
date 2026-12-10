@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { messagesToPrompt, parseCliOutput, decodeCliStdout, cleanResult, usageFromLlmUsage, completionBody, streamChunks, modelsResponse } from "../bridge-server.mjs"
+import { messagesToPrompt, parseCliOutput, decodeCliStdout, cleanResult, usageFromLlmUsage, completionBody, streamChunks, modelsResponse, sseEvents } from "../bridge-server.mjs"
 
 test("messagesToPrompt keeps roles and flattens content parts", () => {
   const prompt = messagesToPrompt([
@@ -129,4 +129,45 @@ test("messagesToPrompt preserves tool results and assistant tool_calls history",
   assert.match(prompt, /## 助手此前发起的工具调用/)
   assert.match(prompt, /web_search: \{"q":"news"\}/)
   assert.match(prompt, /## 工具执行结果 \(call_1\)\n搜索结果：今天有新闻/)
+})
+
+test("sseEvents keeps multibyte characters split across chunk boundaries intact", async () => {
+  // 朋友机器上的「�」：网络 chunk 切在 UTF-8 多字节字符中间，逐块 Buffer.toString
+  // 会把半个字符变成 U+FFFD。流式 TextDecoder（stream:true）必须完整保留。
+  const event = 'data: {"type":"response.output_text.delta","delta":"你好世界"}\r\n\r\n'
+  const bytes = Buffer.from(event, "utf8")
+  // 切在 "你" (E4 BD A0) 的第 2 字节之后——最恶劣的情况
+  const idx = bytes.indexOf(Buffer.from([0xe4, 0xbd, 0xa0]))
+  async function* gen() {
+    yield bytes.subarray(0, idx + 2)
+    yield bytes.subarray(idx + 2)
+  }
+  const events = []
+  for await (const e of sseEvents(gen())) events.push(e)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].delta, "你好世界")
+  assert.doesNotMatch(JSON.stringify(events), /\uFFFD/)
+})
+
+test("sseEvents parses \r\n\r\n framed events and bare tail", async () => {
+  const bytes = Buffer.from([
+    'data: {"type":"response.created"}\r\n\r\n',
+    'data: {"type":"response.completed"}\r\n', // 收尾没有空行
+  ].join(""), "utf8")
+  async function* gen() { yield bytes }
+  const events = []
+  for await (const e of sseEvents(gen())) events.push(e)
+  assert.equal(events.length, 2)
+  assert.equal(events[0].type, "response.created")
+  assert.equal(events[1].type, "response.completed")
+})
+
+test("sseEvents skips invalid JSON and keeps later valid events", async () => {
+  // 两个独立事件：invalid 的 data 行被丢弃，valid 的保留
+  const bytes = Buffer.from('data: not-json\r\n\r\ndata: {"ok":1}\r\n\r\n', "utf8")
+  async function* gen() { yield bytes }
+  const events = []
+  for await (const e of sseEvents(gen())) events.push(e)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].ok, 1)
 })

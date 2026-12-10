@@ -297,11 +297,15 @@ export async function directAuth() {
 
 /** 逐事件解析上游 SSE（`data: {json}` 块，事件之间用空行分隔，可能是 \n\n 或 \r\n\r\n）。 */
 export async function* sseEvents(body) {
+  // 流式解码：chunk 边界可能切在 UTF-8 多字节字符中间（中文每字 3 字节，大响应必现），
+  // 逐块 Buffer.toString 会把半个字符变成 U+FFFD（朋友机器上看到的「�」）。stream:true
+  // 的 TextDecoder 会把不完整字节序列挂起到下一个 chunk，多字节字符永远完整。
+  const decoder = new TextDecoder("utf-8")
   let buf = ""
   for await (const chunk of body) {
     // Node/Bun 的 fetch body chunk 是 Uint8Array（不是 Buffer），必须显式转换；
     // String(uint8array) 会得到 "123,45,..." 这样的数字串，SSE 就永远解析不出来。
-    buf += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    buf += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true })
     let m
     while ((m = /\r?\n\r?\n/.exec(buf))) {
       const block = buf.slice(0, m.index)
@@ -406,6 +410,7 @@ export function createBridgeServer() {
       if ((url.pathname === "/v1/chat/completions" || url.pathname === "/chat/completions") && req.method === "POST") {
         const chunks = []
         for await (const c of req) chunks.push(c)
+        // 请求体是完整缓冲后再解码（Buffer.concat 保证多字节字符不被 chunk 边界切断）
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
         if (BACKEND === "direct") {
           await handleDirect(req, res, body)
