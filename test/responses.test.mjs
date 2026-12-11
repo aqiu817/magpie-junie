@@ -55,7 +55,6 @@ test("chatToResponses maps limits and keeps tools", () => {
     tools: [{ type: "function", function: { name: "f" } }],
     tool_choice: "auto",
     max_tokens: 128,
-    temperature: 0.2,
   }, { model: "gpt-6-luna" })
   assert.equal(body.model, "gpt-6-luna")
   assert.equal(body.max_output_tokens, 128)
@@ -63,8 +62,25 @@ test("chatToResponses maps limits and keeps tools", () => {
   assert.equal(body.truncation, "disabled")
   assert.deepEqual(body.tools, [{ type: "function", name: "f" }])
   assert.equal(body.tool_choice, "auto")
-  assert.equal(body.temperature, 0.2)
   assert.equal(body.instructions, undefined)
+})
+
+test("chatToResponses drops temperature/top_p (upstream rejects them for gpt-6-luna)", () => {
+  // 2026-12-11 实测：上游对 luna 无条件 400 unsupported_parameter，连默认 top_p:1 都拒
+  // （cline 等客户端总会带，cumulative 495 次 400）。必须静默丢弃，不能透传。
+  const body = chatToResponses({
+    messages: [{ role: "user", content: "hi" }],
+    temperature: 0.2,
+    top_p: 0.9,
+  }, { model: "gpt-6-luna" })
+  assert.equal("temperature" in body, false)
+  assert.equal("top_p" in body, false)
+  // 其余 passthrough 不受影响
+  const withMeta = chatToResponses({
+    messages: [{ role: "user", content: "hi" }],
+    metadata: { k: "v" },
+  })
+  assert.deepEqual(withMeta.metadata, { k: "v" })
 })
 
 test("usageFromResponses maps token details", () => {
